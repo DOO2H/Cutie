@@ -1,0 +1,9 @@
+Package: com.cutie.voicecloner
+Name: Cutie
+Version: 1.0.0
+Architecture: iphoneos-arm64
+Description: Professional AI Voice Cloning & Conversion Studio powered by Seed-VC (Hugging Face) for iOS 16.6.
+Maintainer: Cutie Studio
+Author: Cutie Studio
+Section: Multimedia
+Depends: firmware (>= 16.0)

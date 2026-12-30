@@ -1,0 +1,134 @@
+name: Build Cutie for iOS 16.6 (Rootless / Roothide / TrollStore)
+
+on:
+  push:
+    branches: [ main, master ]
+  pull_request:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: macos-15
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Build Tools (XcodeGen, ldid, dpkg)
+        run: |
+          brew install xcodegen ldid dpkg
+
+      - name: Generate Xcode Project
+        run: |
+          xcodegen generate
+
+      - name: Compile Cutie.app (Release / iphoneos arm64)
+        run: |
+          xcodebuild \
+            -project Cutie.xcodeproj \
+            -scheme Cutie \
+            -configuration Release \
+            -sdk iphoneos \
+            ARCHS=arm64 \
+            ONLY_ACTIVE_ARCH=NO \
+            CODE_SIGN_IDENTITY="" \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGNING_ALLOWED=NO \
+            CONFIGURATION_BUILD_DIR="$PWD/build_out" \
+            build
+
+      - name: Fake-Sign Binary with ldid
+        run: |
+          chmod +x build_out/Cutie.app/Cutie
+          ldid -SCutie/Cutie.entitlements build_out/Cutie.app/Cutie
+
+      - name: Package TrollStore .tipa & .ipa (Works on Rootless, Roothide & Stock)
+        run: |
+          mkdir -p dist/Payload
+          cp -R build_out/Cutie.app dist/Payload/Cutie.app
+          cd dist
+          zip -qry Cutie_1.0.0_TrollStore.tipa Payload
+          cp Cutie_1.0.0_TrollStore.tipa Cutie_1.0.0.ipa
+          rm -rf Payload
+
+      - name: Package Dopamine Rootless .deb (iphoneos-arm64)
+        run: |
+          PKG="pkg_rootless"
+          mkdir -p "$PKG/DEBIAN"
+          mkdir -p "$PKG/var/jb/Applications"
+          cp -R build_out/Cutie.app "$PKG/var/jb/Applications/Cutie.app"
+
+          cat << 'EOF' > "$PKG/DEBIAN/control"
+          Package: com.cutie.voicecloner
+          Name: Cutie
+          Version: 1.0.0
+          Architecture: iphoneos-arm64
+          Description: Professional AI Voice Cloning & Conversion Studio powered by Seed-VC (Hugging Face) for iOS 16.6 Dopamine Rootless.
+          Maintainer: Cutie Studio
+          Author: Cutie Studio
+          Section: Multimedia
+          Depends: firmware (>= 16.0)
+          EOF
+
+          cat << 'EOF' > "$PKG/DEBIAN/postinst"
+          #!/bin/sh
+          if [ -x /var/jb/usr/bin/uicache ]; then
+              /var/jb/usr/bin/uicache -p /var/jb/Applications/Cutie.app || true
+          fi
+          exit 0
+          EOF
+
+          cat << 'EOF' > "$PKG/DEBIAN/postrm"
+          #!/bin/sh
+          if [ -x /var/jb/usr/bin/uicache ]; then
+              /var/jb/usr/bin/uicache -u /var/jb/Applications/Cutie.app || true
+          fi
+          exit 0
+          EOF
+
+          chmod 0755 "$PKG/DEBIAN" "$PKG/DEBIAN/postinst" "$PKG/DEBIAN/postrm"
+          chmod 0644 "$PKG/DEBIAN/control"
+          dpkg-deb -Zgzip -b "$PKG" dist/Cutie_1.0.0_rootless_arm64.deb
+
+      - name: Package Dopamine Roothide .deb (iphoneos-arm64e)
+        run: |
+          PKG="pkg_roothide"
+          mkdir -p "$PKG/DEBIAN"
+          mkdir -p "$PKG/Applications"
+          cp -R build_out/Cutie.app "$PKG/Applications/Cutie.app"
+
+          cat << 'EOF' > "$PKG/DEBIAN/control"
+          Package: com.cutie.voicecloner
+          Name: Cutie (Roothide)
+          Version: 1.0.0
+          Architecture: iphoneos-arm64e
+          Description: Professional AI Voice Cloning & Conversion Studio powered by Seed-VC (Hugging Face) for iOS 16.6 Dopamine Roothide.
+          Maintainer: Cutie Studio
+          Author: Cutie Studio
+          Section: Multimedia
+          Depends: firmware (>= 16.0)
+          EOF
+
+          cat << 'EOF' > "$PKG/DEBIAN/postinst"
+          #!/bin/sh
+          if command -v uicache >/dev/null 2>&1; then
+              uicache -a || true
+          fi
+          exit 0
+          EOF
+
+          chmod 0755 "$PKG/DEBIAN" "$PKG/DEBIAN/postinst"
+          chmod 0644 "$PKG/DEBIAN/control"
+          dpkg-deb -Zgzip -b "$PKG" dist/Cutie_1.0.0_roothide_arm64e.deb
+
+      - name: Upload Ready Packages (tipa / ipa / Rootless deb / Roothide deb)
+        uses: actions/upload-artifact@v4
+        with:
+          name: Cutie-iOS-Packages
+          path: |
+            dist/Cutie_1.0.0_TrollStore.tipa
+            dist/Cutie_1.0.0.ipa
+            dist/Cutie_1.0.0_rootless_arm64.deb
+            dist/Cutie_1.0.0_roothide_arm64e.deb
+          retention-days: 90
